@@ -1,4 +1,6 @@
-# Research Plagiarism Checker
+# VerifYour
+
+A plagiarism checker for research manuscripts.
 
 Web portal that checks a manuscript (PDF, DOCX, TXT or pasted text) against open scholarly databases.
 

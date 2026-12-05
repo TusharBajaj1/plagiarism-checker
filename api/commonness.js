@@ -6,7 +6,7 @@ export default async function handler(req, res) {
   const one = async (p) => {
     for (let a = 0; a < 2; a++) {
       try {
-        const r = await fetch(`https://api.openalex.org/works?search=${encodeURIComponent('"' + p.replace(/["\u201c\u201d]/g, '') + '"')}&per-page=1&select=id`, { headers: { 'User-Agent': 'PlagCheck/1.0' }, signal: AbortSignal.timeout(8000) });
+        const r = await fetch(`https://api.openalex.org/works?search=${encodeURIComponent('"' + p.replace(/["\u201c\u201d]/g, '') + '"')}&per-page=1&select=id`, { headers: { 'User-Agent': 'VerifYour/1.0' }, signal: AbortSignal.timeout(8000) });
         if (r.status === 429) { await new Promise((z) => setTimeout(z, 1200)); continue; }
         if (!r.ok) return null;
         return (await r.json()).meta?.count ?? null;
