@@ -1,3 +1,5 @@
+// Local dev server (run with `npm run dev`). Deliberately NOT named server.js/index.js/app.js: Vercel treats
+// those at the repo root as the app's backend entrypoint and would route every request to it.
 // Local dev server: serves public/ and routes /api/* to the same handlers Vercel runs.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';

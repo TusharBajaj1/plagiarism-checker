@@ -35,7 +35,7 @@ npm test
 ```
 
 ## Deploy
-Vercel: import the repo. `vercel.json` already sets the build command, output directory and function timeout.
+Vercel: import the repo. Node 22 is pinned in `package.json`; `dev-server.js` is local-only and must not be renamed to `server.js` (Vercel would run it as the backend). `vercel.json` already sets the build command, output directory and function timeout.
 
 ## Limits
 - Most sources are compared by abstract. Body text is only checked for open-access papers that were downloaded, PLOS, CORE, and files you upload. A low score is not proof of originality.
