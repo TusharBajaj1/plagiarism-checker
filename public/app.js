@@ -41,6 +41,31 @@ fetch('/api/sources').then((r) => r.json()).then((list) => {
   $('sources').innerHTML = list.map((s) => `<span class="${s.enabled ? '' : 'off'}" title="${esc(s.kind)}${s.enabled ? '' : ' (needs ' + esc(s.needsKey) + ')'}">${esc(s.name)}${s.enabled ? '' : ' · off'}</span>`).join('');
 }).catch(() => {});
 
+// ---------- papers the user has access to (read locally, never uploaded) ----------
+const refDocs = [];
+function renderRefs() {
+  $('reflist').innerHTML = refDocs.map((d, i) => `<li><span>${esc(d.name)} <span class="st ${d.status === 'error' ? 'bad' : ''}">${d.status === 'reading' ? 'reading…' : d.status === 'error' ? esc(d.error) : d.words.toLocaleString() + ' words, ready'}</span></span><button data-i="${i}" type="button">Remove</button></li>`).join('');
+  $('reflist').querySelectorAll('button').forEach((b) => { b.onclick = () => { refDocs.splice(Number(b.dataset.i), 1); renderRefs(); }; });
+}
+async function addRefs(files) {
+  for (const f of files) {
+    if (refDocs.some((d) => d.name === f.name && d.size === f.size)) continue;
+    const item = { name: f.name, size: f.size, status: 'reading' };
+    refDocs.push(item); renderRefs();
+    try {
+      const t = cleanText(await extract(f));
+      const words = t.split(/\s+/).filter(Boolean).length;
+      if (words < 300) throw new Error('almost no readable text (a scanned PDF? it needs OCR first)');
+      Object.assign(item, { words, shingles: shingleSet(t), status: 'ready' });
+    } catch (e) { Object.assign(item, { status: 'error', error: String(e.message ?? e) }); }
+    renderRefs();
+  }
+}
+$('refs').onchange = (e) => { addRefs([...e.target.files]); e.target.value = ''; };
+['dragover', 'dragenter'].forEach((t) => $('refdrop').addEventListener(t, (e) => { e.preventDefault(); $('refdrop').classList.add('over'); }));
+['dragleave', 'drop'].forEach((t) => $('refdrop').addEventListener(t, () => $('refdrop').classList.remove('over')));
+$('refdrop').addEventListener('drop', (e) => { e.preventDefault(); addRefs([...e.dataTransfer.files]); });
+
 // ---------- the check ----------
 let results = [], sourceStats = {}, stats = {};
 const pool = async (n, items, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } })); };
@@ -57,12 +82,10 @@ $('go').onclick = async () => {
   $('go').disabled = true; $('report').hidden = true; $('progress').hidden = false;
   const say = (m, v, max) => { $('ptext').textContent = m; $('pbar').max = max; $('pbar').value = v; };
 
-  // 1. your own reference files (local only)
-  const localDocs = [];
-  for (const f of [...$('refs').files]) {
-    say(`Reading reference file ${f.name}…`, 0, 1);
-    try { const t = cleanText(await extract(f)); localDocs.push({ title: f.name, source: 'Your file', shingles: shingleSet(t), fullText: true }); } catch {}
-  }
+  // 1. papers the user has access to (already read in the browser)
+  if (refDocs.some((d) => d.status === 'reading')) { say('Waiting for your files to finish reading…', 0, 1); while (refDocs.some((d) => d.status === 'reading')) await new Promise((r) => setTimeout(r, 200)); }
+  const localDocs = refDocs.filter((d) => d.status === 'ready').map((d) => ({ title: d.name, source: 'Your file', shingles: d.shingles, fullText: true }));
+  const refCount = localDocs.length;
 
   // 2. abstracts / open full text from the databases, chunk by chunk
   results = new Array(chunks.length); sourceStats = {};
@@ -115,7 +138,7 @@ $('go').onclick = async () => {
     Object.assign(r, { docs, score: m.score, segments: m.segments, runs: m.runs, commonShare: m.commonShare, band: bandFor(m.score).id, matches: m.matches, checked: r.checked || docs.length > 0 });
     say(`Combining results… ${++k} of ${results.length}`, k, results.length);
   });
-  stats = { depth, depthLabel: d.label, papersSeen: seen.size, ftTried: picks.length, ftOk, ftErrors, refs: $('refs').files.length, sampled };
+  stats = { depth, depthLabel: d.label, papersSeen: seen.size, ftTried: picks.length, ftOk, ftErrors, refs: refCount, sampled };
   $('progress').hidden = true; $('go').disabled = false;
   render(sampled);
 };
@@ -146,7 +169,12 @@ function render(sampled) {
   $('coverage').innerHTML = `<p><b>What was checked (${esc(stats.depthLabel)} search):</b> about ${stats.papersSeen.toLocaleString()} distinct papers by abstract` +
     `${stats.ftTried ? `, plus the full text of ${stats.ftOk} of ${stats.ftTried} open-access papers${errs ? ` (the rest failed: ${errs})` : ''}` : ''}` +
     `${stats.refs ? `, plus ${stats.refs} of your own file${stats.refs > 1 ? 's' : ''}` : ''}.</p>` +
-    `<p><b>A low score is not proof of originality.</b> Most sources are compared by abstract only, so text copied from the body of a paper that was not downloaded is not detected, and neither is paraphrase or content from paywalled papers. Use Thorough search, add your own reference files, or turn on CORE for broader coverage.</p>`;
+    `${avg < 25 ? '<p><b>A low score is not proof of originality.</b>' : '<p><b>Limits of this check.</b>'} Most sources are compared by abstract only, so text copied from the body of a paper that was not downloaded is not detected, and neither is paraphrase or content from paywalled papers. Use Thorough search, add your own reference files, or turn on CORE for broader coverage.</p>`;
+  const own = {};
+  for (const d of refDocs.filter((d) => d.status === 'ready')) own[d.name] = 0;
+  for (const r of results) for (const m of r.matches) if (m.source === 'Your file' && m.title in own) own[m.title]++;
+  const ownHtml = Object.keys(own).length ? '<p><b>Your files:</b> ' + Object.entries(own).map(([n, c]) => `${esc(n)} ${c ? `matched in ${c} chunk${c > 1 ? 's' : ''}` : 'no matches'}`).join('; ') + '.</p>' : '';
+  $('coverage').insertAdjacentHTML('beforeend', ownHtml);
   $('legend').innerHTML = BANDS.map((b) => `<div class="${b.id}"><b>${b.label}</b>${b.min}–${b.max > 100 ? 100 : b.max}%</div>`).join('');
   const flagged = checked.filter((r) => r.score >= BANDS[1].min).sort((a, b) => b.score - a.score);
   $('flagged').innerHTML = flagged.length ? flagged.map((r) => chunkHtml(r, true)).join('') : '<p class="card">No chunks reached the Medium range.</p>';

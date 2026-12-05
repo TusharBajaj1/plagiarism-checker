@@ -15,12 +15,16 @@
     <input id="file" type="file" accept=".pdf,.docx,.txt,.md" hidden></label>
   <p class="or">or paste text</p>
   <textarea id="paste" rows="6" placeholder="Paste your manuscript text here"></textarea>
+  <div id="refbox" class="refbox">
+    <strong>Check against papers you have access to <span class="opt">(optional)</span></strong>
+    <p class="hint">Add PDF, Word or text files of papers behind a paywall that your institution gives you, or your own earlier work. They are read in your browser and <b>never uploaded</b>. Matches are labelled "Your file".</p>
+    <label id="refdrop" for="refs">Drop files here or click to choose (you can add several)<input id="refs" type="file" multiple accept=".pdf,.docx,.txt,.md" hidden></label>
+    <ul id="reflist"></ul>
+  </div>
   <div class="opts">
     <label>Search depth
       <select id="depth"><option value="quick">Quick</option><option value="standard" selected>Standard</option><option value="thorough">Thorough</option></select>
       <small id="depthNote"></small></label>
-    <label>Compare against your own papers <small>(optional: PDF, DOCX or TXT. Read in your browser, never uploaded. Useful for paywalled papers you hold, or your earlier work.)</small>
-      <input id="refs" type="file" accept=".pdf,.docx,.txt,.md" multiple></label>
     <label>Your paper's title <small>(optional: ignores matches to your own preprint)</small><input id="title" type="text"></label>
     <label class="chk"><input id="quotes" type="checkbox"> Ignore quoted passages</label>
   </div>
