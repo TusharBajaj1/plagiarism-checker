@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Research Plagiarism Checker</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Research Plagiarism Checker</h1>
+<p>Checks your manuscript against open scholarly databases, chunk by chunk, and shows where to revise.</p></header>
+<main>
+<section id="input" class="card">
+  <label id="drop" for="file"><strong>Drop a PDF, DOCX or TXT file</strong><span>or click to choose</span>
+    <input id="file" type="file" accept=".pdf,.docx,.txt,.md" hidden></label>
+  <p class="or">or paste text</p>
+  <textarea id="paste" rows="6" placeholder="Paste your manuscript text here"></textarea>
+  <div class="opts">
+    <label>Your paper's title <small>(optional: ignores matches to your own preprint)</small><input id="title" type="text"></label>
+    <label class="chk"><input id="quotes" type="checkbox"> Ignore quoted passages</label>
+  </div>
+  <button id="go" disabled>Check for plagiarism</button>
+  <p class="privacy">Privacy: your file is read in your browser. For each ~150-word chunk, one sentence is sent as a search query to the open databases listed below. Full text is never stored.</p>
+</section>
+
+<section id="progress" class="card" hidden><p id="ptext"></p><progress id="pbar" value="0" max="1"></progress></section>
+
+<section id="report" hidden>
+  <div class="card summary">
+    <div id="ring"><span id="ringnum"></span><small>average match</small></div>
+    <div><h2 id="verdict"></h2><p id="verdictSub"></p><ul id="counts"></ul></div>
+  </div>
+  <div id="alert" class="alert" hidden></div>
+  <div class="card"><h3>Score ranges</h3><div id="legend"></div></div>
+  <h3>Chunks to revise <small>(highest first)</small></h3>
+  <div id="flagged"></div>
+  <details class="card"><summary>All chunks in document order</summary><div id="all"></div></details>
+  <details class="card"><summary>Database status</summary><table id="srcs"></table></details>
+  <p class="actions"><button id="json" class="secondary">Download JSON</button> <button id="print" class="secondary">Print / save as PDF</button></p>
+</section>
+</main>
+<script src="vendor/mammoth.browser.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

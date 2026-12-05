@@ -1,0 +1,4 @@
+node_modules
+public/shared.js
+public/vendor
+.vercel
