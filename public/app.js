@@ -27,13 +27,14 @@ async function setFile(f) {
   $('drop').firstElementChild.textContent = 'Reading ' + f.name + '…';
   try { raw = await extract(f); fileName = f.name; $('paste').value = ''; $('drop').firstElementChild.textContent = `${f.name} (${raw.split(/\s+/).length.toLocaleString()} words)`; }
   catch (e) { $('drop').firstElementChild.textContent = 'Could not read file: ' + e.message; raw = ''; }
-  $('go').disabled = !raw;
+  $('go').disabled = !raw; $('drop').classList.toggle('has', !!raw);
 }
 $('file').onchange = (e) => setFile(e.target.files[0]);
 ['dragover', 'dragenter'].forEach((t) => $('drop').addEventListener(t, (e) => { e.preventDefault(); $('drop').classList.add('over'); }));
 ['dragleave', 'drop'].forEach((t) => $('drop').addEventListener(t, () => $('drop').classList.remove('over')));
 $('drop').addEventListener('drop', (e) => { e.preventDefault(); setFile(e.dataTransfer.files[0]); });
-$('paste').oninput = () => { raw = $('paste').value; fileName = 'pasted text'; $('go').disabled = raw.trim().length < 200; };
+$('paste').oninput = () => { raw = $('paste').value; fileName = 'pasted text'; $('go').disabled = raw.trim().length < 200; $('drop').classList.remove('has'); };
+$('theme').onclick = () => { const d = document.documentElement, dark = d.dataset.theme ? d.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; d.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('theme', d.dataset.theme); } catch {} };
 const showDepth = () => { $('depthNote').textContent = DEPTH[$('depth').value].note; };
 $('depth').onchange = showDepth; showDepth();
 
@@ -45,6 +46,7 @@ fetch('/api/sources').then((r) => r.json()).then((list) => {
 const refDocs = [];
 function renderRefs() {
   $('reflist').innerHTML = refDocs.map((d, i) => `<li><span>${esc(d.name)} <span class="st ${d.status === 'error' ? 'bad' : ''}">${d.status === 'reading' ? 'reading…' : d.status === 'error' ? esc(d.error) : d.words.toLocaleString() + ' words, ready'}</span></span><button data-i="${i}" type="button">Remove</button></li>`).join('');
+  $('refbox').open ||= refDocs.length > 0;
   $('reflist').querySelectorAll('button').forEach((b) => { b.onclick = () => { refDocs.splice(Number(b.dataset.i), 1); renderRefs(); }; });
 }
 async function addRefs(files) {
@@ -79,8 +81,12 @@ $('go').onclick = async () => {
   const text = cleanText(raw, { excludeQuotes: $('quotes').checked });
   const { chunks, sampled } = chunkText(text);
   if (!chunks.length) { alert('Not enough text found to check.'); return; }
-  $('go').disabled = true; $('report').hidden = true; $('progress').hidden = false;
-  const say = (m, v, max) => { $('ptext').textContent = m; $('pbar').max = max; $('pbar').value = v; };
+  $('go').disabled = true; $('report').hidden = true; $('progress').hidden = false; $('progress').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  let phase = 0;
+  const t0 = Date.now();
+  const tick = () => { const s = Math.round((Date.now() - t0) / 1000); $('elapsed').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  tick(); const timer = setInterval(tick, 1000);
+  const say = (m, v, max) => { $('ptext').textContent = m; $('pbar').max = max; $('pbar').value = v; [...$('steps').children].forEach((li, i) => li.className = i < phase ? 'done' : i === phase ? 'active' : ''); };
 
   // 1. papers the user has access to (already read in the browser)
   if (refDocs.some((d) => d.status === 'reading')) { say('Waiting for your files to finish reading…', 0, 1); while (refDocs.some((d) => d.status === 'reading')) await new Promise((r) => setTimeout(r, 200)); }
@@ -105,6 +111,7 @@ $('go').onclick = async () => {
   });
 
   // 3. open-access full text of the most promising papers, compared locally
+  phase = 1;
   const picks = [...papers.values()].sort((a, b) => b.rank - a.rank).slice(0, d.fulltext);
   let ftOk = 0, ftDone = 0;
   const ftErrors = {};
@@ -119,6 +126,7 @@ $('go').onclick = async () => {
   }
 
   // 4. combine everything, then leave out wording that is standard across hundreds of papers
+  phase = 2;
   say('Combining results…', 0, results.length);
   let k = 0;
   await pool(3, results, async (r) => {
@@ -139,30 +147,63 @@ $('go').onclick = async () => {
     say(`Combining results… ${++k} of ${results.length}`, k, results.length);
   });
   stats = { depth, depthLabel: d.label, papersSeen: seen.size, ftTried: picks.length, ftOk, ftErrors, refs: refCount, sampled };
+  clearInterval(timer);
   $('progress').hidden = true; $('go').disabled = false;
   render(sampled);
 };
 
 // ---------- the report ----------
-function chunkHtml(r, showRec) {
+const GLYPH = { low: '<path d="M4.8 8.2l2.2 2.2 4.2-4.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>', medium: '<path d="M8 6v3.6M8 11.6v.4" stroke="#0b0b0b" stroke-width="1.8" stroke-linecap="round"/>', high: '<path d="M8 4.6v4M8 10.6v.4" stroke="#0b0b0b" stroke-width="1.8" stroke-linecap="round"/>', critical: '<path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' };
+const SHAPE = { low: '<circle cx="8" cy="8" r="7"/>', medium: '<path d="M8 1.2l7.2 12.9H.8z" stroke-linejoin="round"/>', high: '<path d="M8 .8l7.2 7.2L8 15.2.8 8z"/>', critical: '<path d="M5 1h6l4 4v6l-4 4H5l-4-4V5z"/>' };
+const icon = (id) => `<svg class="sev" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${SHAPE[id]}${GLYPH[id]}</svg>`;
+const badge = (b, extra = '') => `<span class="badge ${b.id}">${icon(b.id)}<span>${b.label}${extra}</span></span>`;
+
+function chunkHtml(r, showRec, idp = 'f') {
   const b = bandFor(r.score);
   const locator = r.text.split(/\s+/).slice(0, 8).join(' ') + '…';
   const marked = r.segments.map((s) => (s.m ? `<mark>${esc(s.t)}</mark>` : esc(s.t))).join('');
   const srcs = r.matches.slice(0, 3).map((m) => `<li>${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title || m.url)}</a>` : esc(m.title)} <span>(${esc(m.source)}${m.year ? ', ' + m.year : ''}, ${m.overlap}% of this chunk)</span></li>`).join('');
-  return `<article class="chunk ${b.id}"><header><span class="badge ${b.id}">${b.label} · ${r.score}%</span><strong>Chunk ${r.index + 1}</strong><span class="src">${r.words} words · starts “${esc(locator)}”</span></header>
+  return `<article class="chunk ${b.id}" id="${idp}-${r.index + 1}"><header>${badge(b, ' · ' + r.score + '%')}<strong>Chunk ${r.index + 1}</strong><span class="src">${r.words} words · starts “${esc(locator)}”</span></header>
   <p>${marked}</p>${srcs ? `<ul class="src">${srcs}</ul>` : ''}${r.commonShare >= 5 ? `<p class="src">${r.commonShare}% of this chunk uses standard phrasing found in many unrelated papers (such as ethics or statistics boilerplate). It is not counted.</p>` : ''}${showRec ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''}</article>`;
 }
+
+// bar per chunk: height = score (0-100), colour = range, tooltip + click to jump
+function renderStrip() {
+  const strip = $('strip'), tip = $('tip');
+  strip.innerHTML = [10, 25, 50].map((v) => `<div class="gl" style="bottom:${v}%"><span>${v}%</span></div>`).join('');
+  for (const r of results) {
+    const b = bandFor(r.score), el = document.createElement('button');
+    el.type = 'button'; el.className = 'cbar ' + (r.checked ? b.id : 'none');
+    el.style.setProperty('--h', (r.checked ? Math.min(r.score, 100) : 0) + '%');
+    const label = r.checked ? `Chunk ${r.index + 1}: ${r.score}% (${b.label})` : `Chunk ${r.index + 1}: not checked`;
+    el.setAttribute('aria-label', label + (r.checked && r.score >= BANDS[1].min ? '. Jump to chunk' : ''));
+    el.innerHTML = '<i></i>';
+    const show = () => { tip.textContent = label; tip.hidden = false; const a = el.getBoundingClientRect(), t = tip.getBoundingClientRect(); tip.style.left = Math.max(4, Math.min(innerWidth - t.width - 4, a.left + a.width / 2 - t.width / 2)) + 'px'; tip.style.top = Math.max(4, a.top - t.height - 6) + 'px'; };
+    el.onmouseenter = show; el.onfocus = show; el.onmouseleave = el.onblur = () => { tip.hidden = true; };
+    el.onclick = () => {
+      let t = document.getElementById('f-' + (r.index + 1));
+      if (!t) { const d = $('all').closest('details'); d.open = true; t = document.getElementById('a-' + (r.index + 1)); }
+      if (!t) return;
+      t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.remove('pulse'); void t.offsetWidth; t.classList.add('pulse');
+    };
+    strip.appendChild(el);
+  }
+}
+
 function render(sampled) {
   const checked = results.filter((r) => r.checked);
   const unchecked = results.length - checked.length;
   const avg = checked.length ? Math.round((checked.reduce((a, r) => a + r.score, 0) / checked.length) * 10) / 10 : 0;
   const band = bandFor(avg);
-  $('ring').className = band.id; $('ringnum').textContent = avg + '%';
-  $('verdict').innerHTML = `<span class="badge ${band.id}">${band.label}</span> overall plagiarism`;
+  $('score').textContent = avg + '%';
+  $('verdict').innerHTML = `${badge(band)} <span>overall plagiarism</span>`;
   $('verdictSub').textContent = `Average of ${checked.length} chunk scores from ${fileName}.` + (sampled ? ' Document was long, so chunks were sampled evenly.' : '');
+  $('meter').className = band.id; $('meter').setAttribute('aria-label', `Average match ${avg}%, ${band.label}`);
+  $('meter').innerHTML = `<i style="width:${Math.max(Math.min(avg, 100), avg > 0 ? 1.5 : 0)}%"></i>` + [10, 25, 50].map((v) => `<b style="left:${v}%"></b>`).join('');
   const by = Object.fromEntries(BANDS.map((b) => [b.id, 0])); checked.forEach((r) => by[r.band]++);
-  $('counts').innerHTML = BANDS.map((b) => `<li class="${b.id}"><span class="badge ${b.id}">${b.label}</span> ${by[b.id]} chunk${by[b.id] === 1 ? '' : 's'}</li>`).join('');
+  $('counts').innerHTML = BANDS.map((b) => `<li class="${b.id}">${badge(b)} <span>${by[b.id]} chunk${by[b.id] === 1 ? '' : 's'}</span></li>`).join('');
   const bad = by.high + by.critical;
+  $('next').innerHTML = `<b>What to do next:</b> ${esc(band.advice)}${bad || by.medium ? ' The chunks below are sorted so the most matched come first.' : ''}`;
   $('alert').hidden = !(bad || unchecked);
   $('alert').innerHTML = [bad && `<b>${bad} chunk${bad > 1 ? 's are' : ' is'} High or Critical.</b> An average can hide a few heavily copied passages, so revise those first.`, unchecked && `${unchecked} chunk${unchecked > 1 ? 's' : ''} could not be checked (all databases failed) and ${unchecked > 1 ? 'are' : 'is'} excluded from the average.`].filter(Boolean).join('<br>');
   const errs = Object.entries(stats.ftErrors).map(([e, n]) => `${n}× ${esc(e)}`).join(', ');
@@ -175,10 +216,11 @@ function render(sampled) {
   for (const r of results) for (const m of r.matches) if (m.source === 'Your file' && m.title in own) own[m.title]++;
   const ownHtml = Object.keys(own).length ? '<p><b>Your files:</b> ' + Object.entries(own).map(([n, c]) => `${esc(n)} ${c ? `matched in ${c} chunk${c > 1 ? 's' : ''}` : 'no matches'}`).join('; ') + '.</p>' : '';
   $('coverage').insertAdjacentHTML('beforeend', ownHtml);
-  $('legend').innerHTML = BANDS.map((b) => `<div class="${b.id}"><b>${b.label}</b>${b.min}–${b.max > 100 ? 100 : b.max}%</div>`).join('');
+  $('legend').innerHTML = BANDS.map((b) => `<div class="${b.id}">${badge(b)}<span>${b.min}–${b.max > 100 ? 100 : b.max}%</span></div>`).join('');
+  renderStrip();
   const flagged = checked.filter((r) => r.score >= BANDS[1].min).sort((a, b) => b.score - a.score);
-  $('flagged').innerHTML = flagged.length ? flagged.map((r) => chunkHtml(r, true)).join('') : '<p class="card">No chunks reached the Medium range.</p>';
-  $('all').innerHTML = results.map((r) => chunkHtml(r, false)).join('');
+  $('flagged').innerHTML = flagged.length ? flagged.map((r) => chunkHtml(r, true)).join('') : '<p class="card">No chunks reached the Medium range. Nothing to revise.</p>';
+  $('all').innerHTML = results.map((r) => chunkHtml(r, false, 'a')).join('');
   $('srcs').innerHTML = '<tr><th>Database<th>Calls OK<th>Failed<th>Papers compared<th>Errors</tr>' + Object.entries(sourceStats).map(([n, s]) => `<tr><td>${esc(n)}<td>${s.ok}<td>${s.fail}<td>${s.found}<td class="err">${esc([...s.errors].join(', '))}</tr>`).join('');
   $('report').hidden = false; $('report').scrollIntoView({ behavior: 'smooth' });
   window.__report = { file: fileName, average: avg, band: band.id, coverage: { ...stats, ftErrors: stats.ftErrors }, chunks: results.map(({ index, words, score, band, matches }) => ({ index: index + 1, words, score, band, matches })) };

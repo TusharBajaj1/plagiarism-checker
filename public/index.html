@@ -4,52 +4,108 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Research Plagiarism Checker</title>
+<meta name="description" content="Check a manuscript against open scholarly databases, chunk by chunk, and see which passages to revise.">
+<meta name="theme-color" content="#2e8b57">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><h1>Research Plagiarism Checker</h1>
-<p>Checks your manuscript against open scholarly databases, chunk by chunk, and shows where to revise.</p></header>
-<main>
-<section id="input" class="card">
-  <label id="drop" for="file"><strong>Drop a PDF, DOCX or TXT file</strong><span>or click to choose</span>
-    <input id="file" type="file" accept=".pdf,.docx,.txt,.md" hidden></label>
-  <p class="or">or paste text</p>
-  <textarea id="paste" rows="6" placeholder="Paste your manuscript text here"></textarea>
-  <div id="refbox" class="refbox">
-    <strong>Check against papers you have access to <span class="opt">(optional)</span></strong>
-    <p class="hint">Add PDF, Word or text files of papers behind a paywall that your institution gives you, or your own earlier work. They are read in your browser and <b>never uploaded</b>. Matches are labelled "Your file".</p>
-    <label id="refdrop" for="refs">Drop files here or click to choose (you can add several)<input id="refs" type="file" multiple accept=".pdf,.docx,.txt,.md" hidden></label>
-    <ul id="reflist"></ul>
-  </div>
-  <div class="opts">
-    <label>Search depth
-      <select id="depth"><option value="quick">Quick</option><option value="standard" selected>Standard</option><option value="thorough">Thorough</option></select>
-      <small id="depthNote"></small></label>
-    <label>Your paper's title <small>(optional: ignores matches to your own preprint)</small><input id="title" type="text"></label>
-    <label class="chk"><input id="quotes" type="checkbox"> Ignore quoted passages</label>
-  </div>
-  <button id="go" disabled>Check for plagiarism</button>
-  <div id="sources" class="chips"></div>
-  <p class="privacy">Privacy: your file is read in your browser. For each ~150-word chunk, a few of its sentences are sent as search queries to the databases above. Your reference files never leave your browser. Nothing is stored.</p>
+<a class="skip" href="#input">Skip to the checker</a>
+<header class="top"><div class="wrap bar">
+  <a class="brand" href="./"><img src="favicon.svg" alt="" width="32" height="32"><span>Research Plagiarism Checker</span></a>
+  <button id="theme" class="icon-btn" type="button" aria-label="Switch between light and dark theme" title="Switch theme">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+</div></header>
+
+<main class="wrap">
+<section class="hero">
+  <h1>Find overlap with published research before you submit</h1>
+  <p>Your manuscript is split into short chunks and each one is compared with open scholarly databases, so you can see exactly which passages to revise.</p>
 </section>
 
-<section id="progress" class="card" hidden><p id="ptext"></p><progress id="pbar" value="0" max="1"></progress></section>
+<section id="input" class="card" aria-labelledby="s1">
+  <h2 class="step" id="s1"><span class="n">1</span>Add your manuscript</h2>
+  <label id="drop" for="file"><strong>Drop a PDF, DOCX or TXT file</strong><span>or click to choose a file</span>
+    <input id="file" type="file" accept=".pdf,.docx,.txt,.md" hidden></label>
+  <p class="or"><span>or paste text</span></p>
+  <textarea id="paste" rows="5" placeholder="Paste your manuscript text here" aria-label="Paste your manuscript text"></textarea>
 
-<section id="report" hidden>
-  <div class="card summary">
-    <div id="ring"><span id="ringnum"></span><small>average match</small></div>
-    <div><h2 id="verdict"></h2><p id="verdictSub"></p><ul id="counts"></ul></div>
+  <details id="refbox" class="fold">
+    <summary><span class="n">2</span>Compare against papers you have access to <span class="opt">optional</span></summary>
+    <div class="fold-body">
+      <p class="hint">Add PDF, Word or text files of papers your institution gives you access to, or your own earlier work. They are read in your browser and <b>never uploaded</b>. Matches show as "Your file".</p>
+      <label id="refdrop" for="refs">Drop files here or click to choose (you can add several)<input id="refs" type="file" multiple accept=".pdf,.docx,.txt,.md" hidden></label>
+      <ul id="reflist"></ul>
+    </div>
+  </details>
+
+  <details class="fold">
+    <summary><span class="n">3</span>Options <span class="opt">search depth, title, quotes</span></summary>
+    <div class="fold-body opts">
+      <label>Search depth
+        <select id="depth"><option value="quick">Quick</option><option value="standard" selected>Standard</option><option value="thorough">Thorough</option></select>
+        <small id="depthNote"></small></label>
+      <label>Your paper's title <small>Optional. Ignores matches to your own preprint.</small><input id="title" type="text"></label>
+      <label class="chk"><input id="quotes" type="checkbox"> Ignore quoted passages</label>
+    </div>
+  </details>
+
+  <div class="go-row">
+    <button id="go" type="button" disabled>Check for plagiarism</button>
+    <span id="goHint">Add a file or paste at least 200 characters to begin.</span>
   </div>
-  <div id="alert" class="alert" hidden></div>
-  <div class="card note" id="coverage"></div>
-  <div class="card"><h3>Score ranges</h3><div id="legend"></div></div>
-  <h3>Chunks to revise <small>(highest first)</small></h3>
+  <p class="privacy">Your file is read in your browser. For each chunk of about 150 words, a few of its sentences are sent as search queries to the databases below. Reference files never leave your browser. Nothing is stored.</p>
+  <div id="sources" class="chips" aria-label="Databases searched"></div>
+</section>
+
+<section id="progress" class="card" hidden aria-live="polite">
+  <div class="ptop"><p id="ptext"></p><span id="elapsed" class="mute"></span></div>
+  <progress id="pbar" value="0" max="1"></progress>
+  <ol id="steps" class="steps">
+    <li>Search databases</li><li>Download open full text</li><li>Combine results</li>
+  </ol>
+</section>
+
+<section id="report" hidden aria-label="Results">
+  <div class="card summary">
+    <div class="fig">
+      <div id="score" class="figure"></div>
+      <span class="cap">average match</span>
+    </div>
+    <div class="vcol">
+      <h2 id="verdict"></h2>
+      <p id="verdictSub" class="mute"></p>
+      <div id="meterwrap"><div id="meter" role="img"></div></div>
+      <ul id="counts"></ul>
+    </div>
+  </div>
+  <p id="next" class="next"></p>
+  <div id="alert" class="alert" role="status" hidden></div>
+
+  <div class="card">
+    <h3>Match by chunk</h3>
+    <div id="plot"><div id="strip"></div></div>
+    <p class="hint">Each bar is one chunk, in document order. Select a bar to jump to it.</p>
+    <div id="legend"></div>
+  </div>
+
+  <h3 class="sec">Chunks to revise <small>highest first</small></h3>
   <div id="flagged"></div>
+
+  <div class="card note" id="coverage"></div>
   <details class="card"><summary>All chunks in document order</summary><div id="all"></div></details>
-  <details class="card"><summary>Database status</summary><table id="srcs"></table></details>
-  <p class="actions"><button id="json" class="secondary">Download JSON</button> <button id="print" class="secondary">Print / save as PDF</button></p>
+  <details class="card"><summary>Database status</summary><div class="tablewrap"><table id="srcs"></table></div></details>
+  <p class="actions"><button id="json" class="secondary" type="button">Download JSON</button> <button id="print" class="secondary" type="button">Print / save as PDF</button></p>
 </section>
 </main>
+<footer class="wrap foot"><p>Uses open scholarly databases only. It cannot see paywalled text, and paraphrase is not detected.</p></footer>
+<div id="tip" role="tooltip" hidden></div>
 <script src="vendor/mammoth.browser.min.js"></script>
 <script type="module" src="app.js"></script>
 </body>
