@@ -39,7 +39,8 @@ const showDepth = () => { $('depthNote').textContent = DEPTH[$('depth').value].n
 $('depth').onchange = showDepth; showDepth();
 
 fetch('/api/sources').then((r) => r.json()).then((list) => {
-  $('sources').innerHTML = 'Searches ' + list.map((s) => `<span class="${s.enabled ? '' : 'off'}" title="${esc(s.kind)}${s.enabled ? '' : ' (needs ' + esc(s.needsKey) + ')'}">${esc(s.name)}</span>`).join(', ') + '.';
+  const kinds = { 'abstract': 'Abstracts', 'abstract + PDF': 'Abstracts, plus open PDFs', 'abstract + open-access full text': 'Abstracts, plus open-access full text', 'full text': 'Full text', 'full-text phrase search': 'Exact-phrase search of full text' };
+  $('srcTable').insertAdjacentHTML('beforeend', list.map((s) => `<tr><td>${esc(s.name)}${s.enabled ? '' : ' <small>(not enabled on this site)</small>'}<td>${esc(kinds[s.kind] ?? s.kind)}</tr>`).join(''));
 }).catch(() => {});
 
 // ---------- papers the user has access to (read locally, never uploaded) ----------
@@ -163,7 +164,8 @@ function chunkHtml(r) {
   const marked = r.segments.map((s) => (s.m ? `<mark>${esc(s.t)}</mark>` : esc(s.t))).join('');
   const srcs = r.matches.slice(0, 3).map((m) => `<li>${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title || m.url)}</a>` : esc(m.title)} <span>(${esc(m.source)}${m.year ? ', ' + m.year : ''}, ${m.overlap}% of this passage)</span></li>`).join('');
   const gut = r.checked ? `<span class="pct">${r.score}%</span>${icon(b.id)}${b.label}` : '<span class="pct">–</span><span class="no">not checked</span>';
-  return `<article class="para ${r.checked ? b.id : 'none'}" id="a-${r.index + 1}"><div class="gutter">${gut}<span class="no">§${r.index + 1}</span></div><div><p class="txt">${marked}</p>${srcs ? `<ul class="src">${srcs}</ul>` : ''}${r.commonShare >= 5 ? `<p class="meta">${r.commonShare}% of this passage is standard phrasing found in many unrelated papers (ethics or statistics boilerplate). It is not counted.</p>` : ''}${r.checked && r.score >= BANDS[1].min ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''}</div></article>`;
+  const notes = [srcs ? `<ul class="src">${srcs}</ul>` : '', r.commonShare >= 5 ? `<p class="meta">${r.commonShare}% of this passage is standard phrasing found in many unrelated papers (ethics or statistics boilerplate). It is not counted.</p>` : '', r.checked && r.score >= BANDS[1].min ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''].join('');
+  return `<article class="para ${r.checked ? b.id : 'none'}" id="a-${r.index + 1}"><div class="gutter">${gut}<span class="no">§${r.index + 1}</span></div><p class="txt">${marked}</p><div class="notes">${notes}</div></article>`;
 }
 const jump = (n) => { const t = document.getElementById('a-' + n); if (!t) return; t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.remove('pulse'); void t.offsetWidth; t.classList.add('pulse'); };
 
