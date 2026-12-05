@@ -23,16 +23,27 @@ test('scoring: copied run counts, short coincidences do not', () => {
   assert.equal(scoreChunk('we saw the quick brown fox yesterday and then left for lunch at noon today', src).score, 0);
 });
 
-import { localCompare, shingleSet, DEPTH } from '../lib/shared.js';
+import { combineDocs, docCoverage, shingleSet, DEPTH } from '../lib/shared.js';
 import { isPrivateIp } from '../lib/fulltext.js';
 import { buildQueries } from '../lib/sources.js';
 
-test('passes combine: second pass adds to the first', () => {
-  const t = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega';
-  const a = localCompare(t, [], [{ title: 'A', text: 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu' }]);
-  const b = localCompare(t, a.runs, [{ title: 'B', shingles: shingleSet('nu xi omicron pi rho sigma tau upsilon phi chi psi omega') }]);
-  assert.ok(a.score > 40 && a.score < 60);
-  assert.ok(b.score > a.score && b.score > 90);
+const TXT = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega';
+test('passes combine: a second document adds to the first', () => {
+  const a = docCoverage(TXT, { title: 'A', text: 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu' });
+  const b = docCoverage(TXT, { title: 'B', shingles: shingleSet('nu xi omicron pi rho sigma tau upsilon phi chi psi omega') });
+  const one = combineDocs(TXT, [a]), two = combineDocs(TXT, [a, b]);
+  assert.ok(one.score > 40 && one.score < 60);
+  assert.ok(two.score > 90);
+});
+test('duplicate records of one source count once; a passage shared by 3+ independent papers is common wording', () => {
+  const copy = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi';
+  const dup = ['P1', 'P2', 'P3', 'P4'].map((t) => docCoverage(TXT, { title: t, text: copy }));
+  assert.ok(combineDocs(TXT, dup).score > 60, 'identical coverage = one source = real copy');
+  const part = (from, to, tt) => docCoverage(TXT, { title: tt, text: TXT.split(' ').slice(from, to).join(' ') });
+  const shared = [part(0, 12, 'X'), part(4, 16, 'Y'), part(8, 20, 'Z')];   // three different papers; all contain words 8-11
+  const r = combineDocs(TXT, shared);
+  assert.ok(r.commonShare >= 15, 'the stretch shared by all three is reported as common wording');
+  assert.ok(r.score < 70, 'and is not counted (uncounted union would be 83%)');
 });
 test('depth presets grow monotonically', () => {
   const { quick: q, standard: s, thorough: t } = DEPTH;

@@ -1,4 +1,4 @@
-import { BANDS, DEPTH, bandFor, cleanText, chunkText, shingleSet, localCompare } from './shared.js';
+import { BANDS, DEPTH, bandFor, cleanText, chunkText, shingleSet, docCoverage, combineDocs, commonWindows, commonRuns } from './shared.js';
 import * as pdfjs from './vendor/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -95,14 +95,26 @@ $('go').onclick = async () => {
     });
   }
 
-  // 4. combine everything
-  if (localDocs.length) {
-    say('Comparing against full texts…', 0, 1);
-    for (const r of results) {
-      const m = localCompare(r.text, r.runs, localDocs);
-      Object.assign(r, { score: m.score, segments: m.segments, runs: m.runs, band: bandFor(m.score).id, matches: [...r.matches, ...m.matches].sort((a, b) => b.overlap - a.overlap).slice(0, 5), checked: true });
+  // 4. combine everything, then leave out wording that is standard across hundreds of papers
+  say('Combining results…', 0, results.length);
+  let k = 0;
+  await pool(3, results, async (r) => {
+    const extra = localDocs.map((d) => docCoverage(r.text, d)).filter(Boolean);
+    const docs = [...(r.docs ?? []), ...extra];
+    let m = combineDocs(r.text, docs);
+    if (m.candidateRuns.length) {
+      const items = commonWindows(r.text, m.candidateRuns);
+      const flat = items.flatMap((it) => it.windows);
+      const res = await post('/api/commonness', { windows: flat }, 2);
+      if (res?.counts) {
+        let p = 0; const counts = items.map((it) => it.windows.map(() => res.counts[p++]));
+        const drop = commonRuns(items, counts);
+        if (drop.length) m = combineDocs(r.text, docs, { drop });
+      }
     }
-  }
+    Object.assign(r, { docs, score: m.score, segments: m.segments, runs: m.runs, commonShare: m.commonShare, band: bandFor(m.score).id, matches: m.matches, checked: r.checked || docs.length > 0 });
+    say(`Combining results… ${++k} of ${results.length}`, k, results.length);
+  });
   stats = { depth, depthLabel: d.label, papersSeen: seen.size, ftTried: picks.length, ftOk, ftErrors, refs: $('refs').files.length, sampled };
   $('progress').hidden = true; $('go').disabled = false;
   render(sampled);
@@ -115,7 +127,7 @@ function chunkHtml(r, showRec) {
   const marked = r.segments.map((s) => (s.m ? `<mark>${esc(s.t)}</mark>` : esc(s.t))).join('');
   const srcs = r.matches.slice(0, 3).map((m) => `<li>${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title || m.url)}</a>` : esc(m.title)} <span>(${esc(m.source)}${m.year ? ', ' + m.year : ''}, ${m.overlap}% of this chunk)</span></li>`).join('');
   return `<article class="chunk ${b.id}"><header><span class="badge ${b.id}">${b.label} · ${r.score}%</span><strong>Chunk ${r.index + 1}</strong><span class="src">${r.words} words · starts “${esc(locator)}”</span></header>
-  <p>${marked}</p>${srcs ? `<ul class="src">${srcs}</ul>` : ''}${showRec ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''}</article>`;
+  <p>${marked}</p>${srcs ? `<ul class="src">${srcs}</ul>` : ''}${r.commonShare >= 5 ? `<p class="src">${r.commonShare}% of this chunk uses standard phrasing found in many unrelated papers (such as ethics or statistics boilerplate). It is not counted.</p>` : ''}${showRec ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''}</article>`;
 }
 function render(sampled) {
   const checked = results.filter((r) => r.checked);

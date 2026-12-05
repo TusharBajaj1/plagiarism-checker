@@ -16,9 +16,9 @@ export default async function handler(req, res) {
   const ex = norm(excludeTitle);
   const drop = (c) => { const t = norm(c.title); return ex && t && (t === ex || t.includes(ex) || ex.includes(t)); };
   const kept = found.candidates.filter((c) => !drop(c)).map((c) => ({ ...c, fullText: !!c.full }));
-  const { score, segments, runs, matches } = scoreChunk(text, kept);
+  const { score, segments, runs, matches, docs, commonShare } = scoreChunk(text, kept);
   res.status(200).json({
-    checked: found.status.some((s) => s.ok), score, band: bandFor(score).id, segments, runs, matches,
+    checked: found.status.some((s) => s.ok), score, commonShare, docs, band: bandFor(score).id, segments, runs, matches,
     status: found.status, query: found.query, candidates: kept.length, seen: found.seen,
     papers: found.papers.filter((p) => !drop(p)),
   });
