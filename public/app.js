@@ -1,4 +1,4 @@
-import { BANDS, bandFor, cleanText, chunkText } from './shared.js';
+import { BANDS, DEPTH, bandFor, cleanText, chunkText, shingleSet, localCompare } from './shared.js';
 import * as pdfjs from './vendor/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let raw = '', fileName = '';
 
-// ---- input ----
+// ---------- reading files (in the browser) ----------
 async function extract(file) {
   const ext = file.name.split('.').pop().toLowerCase();
   const buf = await file.arrayBuffer();
@@ -34,43 +34,81 @@ $('file').onchange = (e) => setFile(e.target.files[0]);
 ['dragleave', 'drop'].forEach((t) => $('drop').addEventListener(t, () => $('drop').classList.remove('over')));
 $('drop').addEventListener('drop', (e) => { e.preventDefault(); setFile(e.dataTransfer.files[0]); });
 $('paste').oninput = () => { raw = $('paste').value; fileName = 'pasted text'; $('go').disabled = raw.trim().length < 200; };
+const showDepth = () => { $('depthNote').textContent = DEPTH[$('depth').value].note; };
+$('depth').onchange = showDepth; showDepth();
 
-// ---- run ----
-let results = [], sourceStats = {};
+fetch('/api/sources').then((r) => r.json()).then((list) => {
+  $('sources').innerHTML = list.map((s) => `<span class="${s.enabled ? '' : 'off'}" title="${esc(s.kind)}${s.enabled ? '' : ' (needs ' + esc(s.needsKey) + ')'}">${esc(s.name)}${s.enabled ? '' : ' · off'}</span>`).join('');
+}).catch(() => {});
+
+// ---------- the check ----------
+let results = [], sourceStats = {}, stats = {};
+const pool = async (n, items, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } })); };
+const post = async (url, body, tries = 2) => {
+  for (let a = 0; a < tries; a++) { try { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (r.ok) return await r.json(); } catch {} }
+  return null;
+};
+
 $('go').onclick = async () => {
+  const depth = $('depth').value, d = DEPTH[depth];
   const text = cleanText(raw, { excludeQuotes: $('quotes').checked });
   const { chunks, sampled } = chunkText(text);
   if (!chunks.length) { alert('Not enough text found to check.'); return; }
   $('go').disabled = true; $('report').hidden = true; $('progress').hidden = false;
+  const say = (m, v, max) => { $('ptext').textContent = m; $('pbar').max = max; $('pbar').value = v; };
+
+  // 1. your own reference files (local only)
+  const localDocs = [];
+  for (const f of [...$('refs').files]) {
+    say(`Reading reference file ${f.name}…`, 0, 1);
+    try { const t = cleanText(await extract(f)); localDocs.push({ title: f.name, source: 'Your file', shingles: shingleSet(t), fullText: true }); } catch {}
+  }
+
+  // 2. abstracts / open full text from the databases, chunk by chunk
   results = new Array(chunks.length); sourceStats = {};
-  let done = 0, next = 0;
-  $('pbar').max = chunks.length;
-  const tick = () => { $('pbar').value = done; $('ptext').textContent = `Checking chunk ${done} of ${chunks.length}…`; };
-  tick();
-  const worker = async () => {
-    while (next < chunks.length) {
-      const c = chunks[next++];
-      let r = null;
-      for (let attempt = 0; attempt < 2 && !r; attempt++) {
-        try {
-          const res = await fetch('/api/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: c.text, excludeTitle: $('title').value.trim() || undefined }) });
-          if (res.ok) r = await res.json();
-        } catch {}
-      }
-      results[c.index] = { ...c, ...(r ?? { checked: false, score: 0, band: 'low', segments: [{ t: c.text, m: false }], matches: [], status: [] }) };
-      for (const s of results[c.index].status) {
-        const st = (sourceStats[s.name] ??= { ok: 0, fail: 0, found: 0, errors: new Set() });
-        s.ok ? (st.ok++, st.found += s.found) : (st.fail++, st.errors.add(s.error));
-      }
-      done++; tick();
+  const seen = new Set(), papers = new Map();
+  let done = 0;
+  say(`Searching databases: chunk 0 of ${chunks.length}…`, 0, chunks.length);
+  await pool(3, chunks, async (c) => {
+    const r = await post('/api/check', { text: c.text, depth, excludeTitle: $('title').value.trim() || undefined });
+    results[c.index] = { ...c, ...(r ?? { checked: false, score: 0, band: 'low', segments: [{ t: c.text, m: false }], runs: [], matches: [], status: [] }) };
+    for (const s of results[c.index].status) {
+      const st = (sourceStats[s.name] ??= { ok: 0, fail: 0, found: 0, errors: new Set() });
+      s.ok ? (st.ok++, st.found += s.found) : (st.fail++, s.errors.forEach((e) => st.errors.add(e)));
     }
-  };
-  await Promise.all([worker(), worker(), worker()]);
+    (r?.seen ?? []).forEach((k) => seen.add(k));
+    for (const p of r?.papers ?? []) { const q = papers.get(p.key) ?? { ...p, rank: 0 }; q.rank += p.rank; papers.set(p.key, q); }
+    say(`Searching databases: chunk ${++done} of ${chunks.length}…`, done, chunks.length);
+  });
+
+  // 3. open-access full text of the most promising papers, compared locally
+  const picks = [...papers.values()].sort((a, b) => b.rank - a.rank).slice(0, d.fulltext);
+  let ftOk = 0, ftDone = 0;
+  const ftErrors = {};
+  if (picks.length) {
+    say(`Downloading open-access full text: 0 of ${picks.length}…`, 0, picks.length);
+    await pool(3, picks, async (p) => {
+      const r = await post('/api/fulltext', { url: p.ft }, 1);
+      if (r?.ok) { ftOk++; localDocs.push({ title: p.title, url: p.url, year: p.year, source: 'Full text · ' + p.source, shingles: shingleSet(r.text), fullText: true }); }
+      else { const e = r?.error ?? 'request failed'; ftErrors[e] = (ftErrors[e] ?? 0) + 1; }
+      say(`Downloading open-access full text: ${++ftDone} of ${picks.length}…`, ftDone, picks.length);
+    });
+  }
+
+  // 4. combine everything
+  if (localDocs.length) {
+    say('Comparing against full texts…', 0, 1);
+    for (const r of results) {
+      const m = localCompare(r.text, r.runs, localDocs);
+      Object.assign(r, { score: m.score, segments: m.segments, runs: m.runs, band: bandFor(m.score).id, matches: [...r.matches, ...m.matches].sort((a, b) => b.overlap - a.overlap).slice(0, 5), checked: true });
+    }
+  }
+  stats = { depth, depthLabel: d.label, papersSeen: seen.size, ftTried: picks.length, ftOk, ftErrors, refs: $('refs').files.length, sampled };
   $('progress').hidden = true; $('go').disabled = false;
   render(sampled);
 };
 
-// ---- report ----
+// ---------- the report ----------
 function chunkHtml(r, showRec) {
   const b = bandFor(r.score);
   const locator = r.text.split(/\s+/).slice(0, 8).join(' ') + '…';
@@ -92,13 +130,18 @@ function render(sampled) {
   const bad = by.high + by.critical;
   $('alert').hidden = !(bad || unchecked);
   $('alert').innerHTML = [bad && `<b>${bad} chunk${bad > 1 ? 's are' : ' is'} High or Critical.</b> An average can hide a few heavily copied passages, so revise those first.`, unchecked && `${unchecked} chunk${unchecked > 1 ? 's' : ''} could not be checked (all databases failed) and ${unchecked > 1 ? 'are' : 'is'} excluded from the average.`].filter(Boolean).join('<br>');
+  const errs = Object.entries(stats.ftErrors).map(([e, n]) => `${n}× ${esc(e)}`).join(', ');
+  $('coverage').innerHTML = `<p><b>What was checked (${esc(stats.depthLabel)} search):</b> about ${stats.papersSeen.toLocaleString()} distinct papers by abstract` +
+    `${stats.ftTried ? `, plus the full text of ${stats.ftOk} of ${stats.ftTried} open-access papers${errs ? ` (the rest failed: ${errs})` : ''}` : ''}` +
+    `${stats.refs ? `, plus ${stats.refs} of your own file${stats.refs > 1 ? 's' : ''}` : ''}.</p>` +
+    `<p><b>A low score is not proof of originality.</b> Most sources are compared by abstract only, so text copied from the body of a paper that was not downloaded is not detected, and neither is paraphrase or content from paywalled papers. Use Thorough search, add your own reference files, or turn on CORE for broader coverage.</p>`;
   $('legend').innerHTML = BANDS.map((b) => `<div class="${b.id}"><b>${b.label}</b>${b.min}–${b.max > 100 ? 100 : b.max}%</div>`).join('');
   const flagged = checked.filter((r) => r.score >= BANDS[1].min).sort((a, b) => b.score - a.score);
   $('flagged').innerHTML = flagged.length ? flagged.map((r) => chunkHtml(r, true)).join('') : '<p class="card">No chunks reached the Medium range.</p>';
   $('all').innerHTML = results.map((r) => chunkHtml(r, false)).join('');
   $('srcs').innerHTML = '<tr><th>Database<th>Calls OK<th>Failed<th>Papers compared<th>Errors</tr>' + Object.entries(sourceStats).map(([n, s]) => `<tr><td>${esc(n)}<td>${s.ok}<td>${s.fail}<td>${s.found}<td class="err">${esc([...s.errors].join(', '))}</tr>`).join('');
   $('report').hidden = false; $('report').scrollIntoView({ behavior: 'smooth' });
-  window.__report = { file: fileName, average: avg, band: band.id, chunks: results.map(({ index, words, score, band, matches }) => ({ index: index + 1, words, score, band, matches })) };
+  window.__report = { file: fileName, average: avg, band: band.id, coverage: { ...stats, ftErrors: stats.ftErrors }, chunks: results.map(({ index, words, score, band, matches }) => ({ index: index + 1, words, score, band, matches })) };
 }
 $('json').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(window.__report, null, 2)], { type: 'application/json' })); a.download = 'plagiarism-report.json'; a.click(); };
 $('print').onclick = () => print();

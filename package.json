@@ -2,7 +2,9 @@
   "name": "plagiarism-portal",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "node scripts/build.js",
     "dev": "npm run build && node server.js",
@@ -10,6 +12,7 @@
   },
   "dependencies": {
     "mammoth": "^1.8.0",
-    "pdfjs-dist": "^5.0.0"
+    "pdfjs-dist": "^5.0.0",
+    "unpdf": "^2.2.3"
   }
 }

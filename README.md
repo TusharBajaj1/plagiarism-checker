@@ -7,9 +7,21 @@ Web portal that checks a manuscript (PDF, DOCX, TXT or pasted text) against open
 - Ranges (edit `BANDS` in `lib/shared.js`): Low 0-10%, Medium 10-25%, High 25-50%, Critical 50%+.
 - Matching: 5-word shingles; only runs of 8+ consecutive matching words count. Reference lists, citation markers and (optionally) quotes are ignored.
 
+## How it checks
+1. **Search** each chunk in the databases below (1-3 queries per chunk, set by *Search depth*).
+2. **Full text:** the most relevant open-access papers (PDF or XML) are downloaded once each and every chunk is compared against them in the browser.
+3. **Your own files:** optional reference papers are read in the browser and compared locally. They are never uploaded.
+
+| Depth | Queries per chunk | Results per source | Full texts downloaded |
+|---|---|---|---|
+| Quick | 1 | 8 | 0 |
+| Standard | 2 | 15 | 12 |
+| Thorough | 3 | 25 | 30 |
+
 ## Sources
-No key needed: OpenAlex, Crossref, arXiv, Europe PMC, DOAJ, HAL, INSPIRE-HEP, Zenodo.
-Optional (set env var): CORE (`CORE_API_KEY`, full text), Semantic Scholar (`S2_API_KEY`).
+No key needed: OpenAlex, Crossref, arXiv, Europe PMC, PLOS (full text), OpenAIRE, DOAJ, HAL, INSPIRE-HEP, Zenodo.
+Optional (set env var in Vercel): `CORE_API_KEY` (CORE, full text), `S2_API_KEY` (Semantic Scholar).
+Not used: Sci-Hub (unauthorised copies of paywalled papers), DBLP (bot check), OSF (no relevance ranking), Internet Archive Scholar (rate limits).
 
 ## Run
 ```bash
@@ -22,6 +34,7 @@ npm test
 Vercel: import the repo. `vercel.json` already sets the build command, output directory and function timeout.
 
 ## Limits
-- Compares against abstracts (full text only via CORE), so copying from paywalled body text is not detected.
+- Most sources are compared by abstract. Body text is only checked for open-access papers that were downloaded, PLOS, CORE, and files you upload. A low score is not proof of originality.
 - Detects copied wording, not paraphrase.
-- One sentence per chunk is sent as a search query to the databases above.
+- A few sentences per chunk are sent as search queries to the databases above. `/api/fulltext` only fetches public https hosts (SSRF-guarded, size and time limited).
+- Free APIs rate-limit; failed sources are listed under "Database status" in the report.

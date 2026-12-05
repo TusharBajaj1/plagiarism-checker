@@ -22,3 +22,29 @@ test('scoring: copied run counts, short coincidences do not', () => {
   assert.ok(scoreChunk('Intro words. the quick brown fox jumps over the lazy dog near the old river bank today and more', src).score > 50);
   assert.equal(scoreChunk('we saw the quick brown fox yesterday and then left for lunch at noon today', src).score, 0);
 });
+
+import { localCompare, shingleSet, DEPTH } from '../lib/shared.js';
+import { isPrivateIp } from '../lib/fulltext.js';
+import { buildQueries } from '../lib/sources.js';
+
+test('passes combine: second pass adds to the first', () => {
+  const t = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega';
+  const a = localCompare(t, [], [{ title: 'A', text: 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu' }]);
+  const b = localCompare(t, a.runs, [{ title: 'B', shingles: shingleSet('nu xi omicron pi rho sigma tau upsilon phi chi psi omega') }]);
+  assert.ok(a.score > 40 && a.score < 60);
+  assert.ok(b.score > a.score && b.score > 90);
+});
+test('depth presets grow monotonically', () => {
+  const { quick: q, standard: s, thorough: t } = DEPTH;
+  assert.ok(q.queries < s.queries && s.queries < t.queries && q.fulltext === 0 && s.fulltext < t.fulltext);
+});
+test('SSRF: private and loopback addresses are blocked', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1']) assert.ok(isPrivateIp(ip), ip);
+  for (const ip of ['8.8.8.8', '151.101.1.1']) assert.ok(!isPrivateIp(ip), ip);
+});
+test('queries: n distinct sentences, capped words', () => {
+  const chunk = 'Short one here. ' + 'This is a considerably longer sentence about neural machine translation architectures and attention. ' + 'Another reasonably long sentence discussing convolutional recurrent encoders and decoders in depth.';
+  const qs = buildQueries(chunk, 2);
+  assert.equal(qs.length, 2); assert.notEqual(qs[0].sentence, qs[1].sentence);
+  assert.ok(qs.every((q) => q.sentence.split(' ').length <= 30 && q.keywords.length <= 6));
+});
