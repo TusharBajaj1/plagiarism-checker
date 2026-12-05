@@ -22,7 +22,9 @@ Web portal that checks a manuscript (PDF, DOCX, TXT or pasted text) against open
 No key needed: OpenAlex, Crossref, arXiv, Europe PMC, PLOS (full text), OpenAIRE, DOAJ, HAL, INSPIRE-HEP, Zenodo.
 Optional (set env var in Vercel): `CORE_API_KEY` (CORE, full text), `S2_API_KEY` (Semantic Scholar).
 
-**CORE limits** (from its docs): free key = 1,000 tokens/day, 25/min (5,000/day, 10/min for academic registrations). A simple query costs 1 token, complex ones 3-5. Unauthenticated calls get 100 tokens/day and no full text. This tool therefore sends **one** CORE query per chunk, regardless of search depth, and the key's daily budget is shared by everyone using your deployment. A 40-chunk check uses about 40 tokens.
+**CORE limits** (from its docs): free key = 1,000 tokens/day, 25/min (5,000/day, 10/min for academic registrations). A simple query costs 1 token, complex ones 3-5. Unauthenticated calls get 100 tokens/day and no full text. This tool therefore sends **one** CORE query per chunk, regardless of search depth, and the key's daily budget is shared by everyone using your deployment. A 40-chunk check uses about 40-80 tokens.
+
+How CORE behaves (verified against the live API): it searches **metadata** (title/abstract), not paper bodies. A quoted phrase from a paper's body returns 0 hits, so CORE cannot find a source from a body sentence. What it adds is the **full text of the papers it does find**, so copying from the body of a paper that is retrieved by topic is caught. The adapter queries `kw1 AND kw2 ... kw6`, falling back to 4 keywords.
 Not used: Sci-Hub (unauthorised copies of paywalled papers), DBLP (bot check), OSF (no relevance ranking), Internet Archive Scholar (rate limits).
 
 ## Run
