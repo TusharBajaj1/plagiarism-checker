@@ -39,7 +39,7 @@ const showDepth = () => { $('depthNote').textContent = DEPTH[$('depth').value].n
 $('depth').onchange = showDepth; showDepth();
 
 fetch('/api/sources').then((r) => r.json()).then((list) => {
-  $('sources').innerHTML = list.map((s) => `<span class="${s.enabled ? '' : 'off'}" title="${esc(s.kind)}${s.enabled ? '' : ' (needs ' + esc(s.needsKey) + ')'}">${esc(s.name)}${s.enabled ? '' : ' · off'}</span>`).join('');
+  $('sources').innerHTML = 'Searches ' + list.map((s) => `<span class="${s.enabled ? '' : 'off'}" title="${esc(s.kind)}${s.enabled ? '' : ' (needs ' + esc(s.needsKey) + ')'}">${esc(s.name)}</span>`).join(', ') + '.';
 }).catch(() => {});
 
 // ---------- papers the user has access to (read locally, never uploaded) ----------
@@ -97,7 +97,7 @@ $('go').onclick = async () => {
   results = new Array(chunks.length); sourceStats = {};
   const seen = new Set(), papers = new Map();
   let done = 0;
-  say(`Searching databases: chunk 0 of ${chunks.length}…`, 0, chunks.length);
+  say(`Searching databases: passage 0 of ${chunks.length}…`, 0, chunks.length);
   await pool(3, chunks, async (c) => {
     const r = await post('/api/check', { text: c.text, depth, excludeTitle: $('title').value.trim() || undefined });
     results[c.index] = { ...c, ...(r ?? { checked: false, score: 0, band: 'low', segments: [{ t: c.text, m: false }], runs: [], matches: [], status: [] }) };
@@ -107,7 +107,7 @@ $('go').onclick = async () => {
     }
     (r?.seen ?? []).forEach((k) => seen.add(k));
     for (const p of r?.papers ?? []) { const q = papers.get(p.key) ?? { ...p, rank: 0 }; q.rank += p.rank; papers.set(p.key, q); }
-    say(`Searching databases: chunk ${++done} of ${chunks.length}…`, done, chunks.length);
+    say(`Searching databases: passage ${++done} of ${chunks.length}…`, done, chunks.length);
   });
 
   // 3. open-access full text of the most promising papers, compared locally
@@ -158,14 +158,14 @@ const SHAPE = { low: '<circle cx="8" cy="8" r="7"/>', medium: '<path d="M8 1.2l7
 const icon = (id) => `<svg class="sev" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${SHAPE[id]}${GLYPH[id]}</svg>`;
 const badge = (b, extra = '') => `<span class="badge ${b.id}">${icon(b.id)}<span>${b.label}${extra}</span></span>`;
 
-function chunkHtml(r, showRec, idp = 'f') {
+function chunkHtml(r) {
   const b = bandFor(r.score);
-  const locator = r.text.split(/\s+/).slice(0, 8).join(' ') + '…';
   const marked = r.segments.map((s) => (s.m ? `<mark>${esc(s.t)}</mark>` : esc(s.t))).join('');
-  const srcs = r.matches.slice(0, 3).map((m) => `<li>${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title || m.url)}</a>` : esc(m.title)} <span>(${esc(m.source)}${m.year ? ', ' + m.year : ''}, ${m.overlap}% of this chunk)</span></li>`).join('');
-  return `<article class="chunk ${b.id}" id="${idp}-${r.index + 1}"><header>${badge(b, ' · ' + r.score + '%')}<strong>Chunk ${r.index + 1}</strong><span class="src">${r.words} words · starts “${esc(locator)}”</span></header>
-  <p>${marked}</p>${srcs ? `<ul class="src">${srcs}</ul>` : ''}${r.commonShare >= 5 ? `<p class="src">${r.commonShare}% of this chunk uses standard phrasing found in many unrelated papers (such as ethics or statistics boilerplate). It is not counted.</p>` : ''}${showRec ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''}</article>`;
+  const srcs = r.matches.slice(0, 3).map((m) => `<li>${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title || m.url)}</a>` : esc(m.title)} <span>(${esc(m.source)}${m.year ? ', ' + m.year : ''}, ${m.overlap}% of this passage)</span></li>`).join('');
+  const gut = r.checked ? `<span class="pct">${r.score}%</span>${icon(b.id)}${b.label}` : '<span class="pct">–</span><span class="no">not checked</span>';
+  return `<article class="para ${r.checked ? b.id : 'none'}" id="a-${r.index + 1}"><div class="gutter">${gut}<span class="no">§${r.index + 1}</span></div><div><p class="txt">${marked}</p>${srcs ? `<ul class="src">${srcs}</ul>` : ''}${r.commonShare >= 5 ? `<p class="meta">${r.commonShare}% of this passage is standard phrasing found in many unrelated papers (ethics or statistics boilerplate). It is not counted.</p>` : ''}${r.checked && r.score >= BANDS[1].min ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''}</div></article>`;
 }
+const jump = (n) => { const t = document.getElementById('a-' + n); if (!t) return; t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.remove('pulse'); void t.offsetWidth; t.classList.add('pulse'); };
 
 // bar per chunk: height = score (0-100), colour = range, tooltip + click to jump
 function renderStrip() {
@@ -175,17 +175,12 @@ function renderStrip() {
     const b = bandFor(r.score), el = document.createElement('button');
     el.type = 'button'; el.className = 'cbar ' + (r.checked ? b.id : 'none');
     el.style.setProperty('--h', (r.checked ? Math.min(r.score, 100) : 0) + '%');
-    const label = r.checked ? `Chunk ${r.index + 1}: ${r.score}% (${b.label})` : `Chunk ${r.index + 1}: not checked`;
-    el.setAttribute('aria-label', label + (r.checked && r.score >= BANDS[1].min ? '. Jump to chunk' : ''));
+    const label = r.checked ? `§${r.index + 1}: ${r.score}% (${b.label})` : `§${r.index + 1}: not checked`;
+    el.setAttribute('aria-label', label + (r.checked && r.score >= BANDS[1].min ? '. Jump to passage' : ''));
     el.innerHTML = '<i></i>';
     const show = () => { tip.textContent = label; tip.hidden = false; const a = el.getBoundingClientRect(), t = tip.getBoundingClientRect(); tip.style.left = Math.max(4, Math.min(innerWidth - t.width - 4, a.left + a.width / 2 - t.width / 2)) + 'px'; tip.style.top = Math.max(4, a.top - t.height - 6) + 'px'; };
     el.onmouseenter = show; el.onfocus = show; el.onmouseleave = el.onblur = () => { tip.hidden = true; };
-    el.onclick = () => {
-      let t = document.getElementById('f-' + (r.index + 1));
-      if (!t) { const d = $('all').closest('details'); d.open = true; t = document.getElementById('a-' + (r.index + 1)); }
-      if (!t) return;
-      t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.remove('pulse'); void t.offsetWidth; t.classList.add('pulse');
-    };
+    el.onclick = () => jump(r.index + 1);
     strip.appendChild(el);
   }
 }
@@ -197,15 +192,15 @@ function render(sampled) {
   const band = bandFor(avg);
   $('score').textContent = avg + '%';
   $('verdict').innerHTML = `${badge(band)} <span>overall plagiarism</span>`;
-  $('verdictSub').textContent = `Average of ${checked.length} chunk scores from ${fileName}.` + (sampled ? ' Document was long, so chunks were sampled evenly.' : '');
+  $('verdictSub').textContent = `Average of ${checked.length} passage scores from ${fileName}.` + (sampled ? ' Document was long, so passages were sampled evenly.' : '');
   $('meter').className = band.id; $('meter').setAttribute('aria-label', `Average match ${avg}%, ${band.label}`);
   $('meter').innerHTML = `<i style="width:${Math.max(Math.min(avg, 100), avg > 0 ? 1.5 : 0)}%"></i>` + [10, 25, 50].map((v) => `<b style="left:${v}%"></b>`).join('');
   const by = Object.fromEntries(BANDS.map((b) => [b.id, 0])); checked.forEach((r) => by[r.band]++);
-  $('counts').innerHTML = BANDS.map((b) => `<li class="${b.id}">${badge(b)} <span>${by[b.id]} chunk${by[b.id] === 1 ? '' : 's'}</span></li>`).join('');
+  $('counts').innerHTML = BANDS.map((b) => `<li class="${b.id}">${badge(b)} <span>${by[b.id]} passage${by[b.id] === 1 ? '' : 's'}</span></li>`).join('');
   const bad = by.high + by.critical;
-  $('next').innerHTML = `<b>What to do next:</b> ${esc(band.advice)}${bad || by.medium ? ' The chunks below are sorted so the most matched come first.' : ''}`;
+  $('next').innerHTML = `<b>What to do next:</b> ${esc(band.advice)}${bad || by.medium ? ' The list below puts the most matched passages first.' : ''}`;
   $('alert').hidden = !(bad || unchecked);
-  $('alert').innerHTML = [bad && `<b>${bad} chunk${bad > 1 ? 's are' : ' is'} High or Critical.</b> An average can hide a few heavily copied passages, so revise those first.`, unchecked && `${unchecked} chunk${unchecked > 1 ? 's' : ''} could not be checked (all databases failed) and ${unchecked > 1 ? 'are' : 'is'} excluded from the average.`].filter(Boolean).join('<br>');
+  $('alert').innerHTML = [bad && `<b>${bad} passage${bad > 1 ? 's are' : ' is'} High or Critical.</b> An average can hide a few heavily copied passages, so revise those first.`, unchecked && `${unchecked} passage${unchecked > 1 ? 's' : ''} could not be checked (all databases failed) and ${unchecked > 1 ? 'are' : 'is'} excluded from the average.`].filter(Boolean).join('<br>');
   const errs = Object.entries(stats.ftErrors).map(([e, n]) => `${n}× ${esc(e)}`).join(', ');
   $('coverage').innerHTML = `<p><b>What was checked (${esc(stats.depthLabel)} search):</b> about ${stats.papersSeen.toLocaleString()} distinct papers by abstract` +
     `${stats.ftTried ? `, plus the full text of ${stats.ftOk} of ${stats.ftTried} open-access papers${errs ? ` (the rest failed: ${errs})` : ''}` : ''}` +
@@ -214,13 +209,14 @@ function render(sampled) {
   const own = {};
   for (const d of refDocs.filter((d) => d.status === 'ready')) own[d.name] = 0;
   for (const r of results) for (const m of r.matches) if (m.source === 'Your file' && m.title in own) own[m.title]++;
-  const ownHtml = Object.keys(own).length ? '<p><b>Your files:</b> ' + Object.entries(own).map(([n, c]) => `${esc(n)} ${c ? `matched in ${c} chunk${c > 1 ? 's' : ''}` : 'no matches'}`).join('; ') + '.</p>' : '';
+  const ownHtml = Object.keys(own).length ? '<p><b>Your files:</b> ' + Object.entries(own).map(([n, c]) => `${esc(n)} ${c ? `matched in ${c} passage${c > 1 ? 's' : ''}` : 'no matches'}`).join('; ') + '.</p>' : '';
   $('coverage').insertAdjacentHTML('beforeend', ownHtml);
   $('legend').innerHTML = BANDS.map((b) => `<div class="${b.id}">${badge(b)}<span>${b.min}–${b.max > 100 ? 100 : b.max}%</span></div>`).join('');
   renderStrip();
   const flagged = checked.filter((r) => r.score >= BANDS[1].min).sort((a, b) => b.score - a.score);
-  $('flagged').innerHTML = flagged.length ? flagged.map((r) => chunkHtml(r, true)).join('') : '<p class="card">No chunks reached the Medium range. Nothing to revise.</p>';
-  $('all').innerHTML = results.map((r) => chunkHtml(r, false, 'a')).join('');
+  $('flagged').innerHTML = flagged.length ? '<div class="tablewrap"><table><tr><th>Passage<th>Match<th>Starts with<th></tr>' + flagged.map((r) => { const b = bandFor(r.score); return `<tr><td class="num">§${r.index + 1}<td>${badge(b, ' · ' + r.score + '%')}<td class="start">${esc(r.text.split(/\s+/).slice(0, 9).join(' '))}…<td><a href="#a-${r.index + 1}" data-j="${r.index + 1}">Go to it</a></tr>`; }).join('') + '</table></div>' : '<p class="empty">No passage reached the Medium range, so there is nothing to revise.</p>';
+  $('flagged').querySelectorAll('[data-j]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); jump(a.dataset.j); }; });
+  $('all').innerHTML = results.map((r) => chunkHtml(r)).join('');
   $('srcs').innerHTML = '<tr><th>Database<th>Calls OK<th>Failed<th>Papers compared<th>Errors</tr>' + Object.entries(sourceStats).map(([n, s]) => `<tr><td>${esc(n)}<td>${s.ok}<td>${s.fail}<td>${s.found}<td class="err">${esc([...s.errors].join(', '))}</tr>`).join('');
   $('report').hidden = false; $('report').scrollIntoView({ behavior: 'smooth' });
   window.__report = { file: fileName, average: avg, band: band.id, coverage: { ...stats, ftErrors: stats.ftErrors }, chunks: results.map(({ index, words, score, band, matches }) => ({ index: index + 1, words, score, band, matches })) };
