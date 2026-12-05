@@ -21,6 +21,8 @@ Web portal that checks a manuscript (PDF, DOCX, TXT or pasted text) against open
 ## Sources
 No key needed: OpenAlex, Crossref, arXiv, Europe PMC, PLOS (full text), OpenAIRE, DOAJ, HAL, INSPIRE-HEP, Zenodo.
 Optional (set env var in Vercel): `CORE_API_KEY` (CORE, full text), `S2_API_KEY` (Semantic Scholar).
+
+**CORE limits** (from its docs): free key = 1,000 tokens/day, 25/min (5,000/day, 10/min for academic registrations). A simple query costs 1 token, complex ones 3-5. Unauthenticated calls get 100 tokens/day and no full text. This tool therefore sends **one** CORE query per chunk, regardless of search depth, and the key's daily budget is shared by everyone using your deployment. A 40-chunk check uses about 40 tokens.
 Not used: Sci-Hub (unauthorised copies of paywalled papers), DBLP (bot check), OSF (no relevance ranking), Internet Archive Scholar (rate limits).
 
 ## Run

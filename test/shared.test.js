@@ -48,3 +48,19 @@ test('queries: n distinct sentences, capped words', () => {
   assert.equal(qs.length, 2); assert.notEqual(qs[0].sentence, qs[1].sentence);
   assert.ok(qs.every((q) => q.sentence.split(' ').length <= 30 && q.keywords.length <= 6));
 });
+
+import { parseCore } from '../lib/sources.js';
+import { readFileSync } from 'node:fs';
+test('CORE: parses the real API shape and ignores the unauthenticated full-text placeholder', () => {
+  const j = JSON.parse(readFileSync(new URL('./fixtures/core-search.json', import.meta.url)));
+  const rows = parseCore(j);
+  assert.ok(rows.length >= 1);
+  assert.match(j.results[0].fullText, /Not available/);           // what CORE really returns without a key
+  assert.ok(rows[0].text.split(' ').length > 100);                  // so we must fall back to the abstract
+  assert.equal(rows[0].full, false);
+  assert.match(rows[0].ft.url, /core\.ac\.uk\/download/);           // and keep the PDF link for the full-text step
+  assert.equal(rows[0].year, j.results[0].yearPublished);
+  const long = 'word '.repeat(1000);                               // with a key: real full text wins
+  assert.equal(parseCore({ results: [{ id: 1, title: 't', abstract: 'a', fullText: long }] })[0].full, true);
+  assert.equal(parseCore({ results: [{ id: 1, title: 't', abstract: 'a', full_text: long, year_published: 2020 }] })[0].year, 2020);
+});
