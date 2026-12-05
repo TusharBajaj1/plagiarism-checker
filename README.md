@@ -1,4 +1,4 @@
-# VerifYour
+# VerifYour!
 
 A plagiarism checker for research manuscripts.
 

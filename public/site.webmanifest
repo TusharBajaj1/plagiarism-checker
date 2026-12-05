@@ -1,6 +1,6 @@
 {
-  "name": "VerifYour: Research Plagiarism Checker",
-  "short_name": "VerifYour",
+  "name": "VerifYour!: Research Plagiarism Checker",
+  "short_name": "VerifYour!",
   "description": "Check a manuscript against open scholarly databases, chunk by chunk.",
   "start_url": "/",
   "display": "standalone",
