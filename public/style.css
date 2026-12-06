@@ -167,3 +167,6 @@ details.plain{margin-top:1rem}summary{cursor:pointer;font-weight:600}.err{color:
 #how h3{font-size:1.05rem;margin-bottom:.4rem}#how .hint{font-size:.88rem;max-width:62ch}
 @media (max-width:900px){.howgrid{grid-template-columns:1fr;gap:1rem}}
 @media print{#how{display:none}}
+
+.tag{font:600 .7rem/1 var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--brand-ink);border:1px solid var(--brand);padding:.15rem .4rem;margin-left:.5rem;vertical-align:middle}
+#refsSec .meta,#styleSec .meta{font-size:.82rem;color:var(--mute);margin:.25rem 0 0}#refsSec p,#styleSec p{max-width:80ch}

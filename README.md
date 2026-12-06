@@ -44,3 +44,9 @@ Vercel: import the repo. Node 22 is pinned in `package.json`; `dev-server.js` is
 - Detects copied wording, not paraphrase.
 - A few sentences per chunk are sent as search queries to the databases above. `/api/fulltext` only fetches public https hosts (SSRF-guarded, size and time limited).
 - Free APIs rate-limit; failed sources are listed under "Database status" in the report.
+
+## Reference check and writing-style signal
+
+**Reference check.** The reference list is found in the browser (a heading such as "References"), split into entries, and each entry is looked up in Crossref (bibliographic search, or the DOI directly) with OpenAlex as a fallback for preprints. A match needs the title words to appear in the entry, plus a compatible year and first author. A DOI is checked to exist (Crossref, then the DOI registry) and to point to the paper named. Verdicts: matched, needs a closer look (title found but year or author differs, or the DOI points to another paper), not found. "Not found" is not proof of invention: books, reports, theses, web pages and non-English work are often missing from these databases. Up to 80 entries are checked. The entries are sent to Crossref and OpenAlex (disclosed on the page).
+
+**Writing-style signal (experimental).** Runs entirely in the browser. It counts three surface patterns: variation in sentence length, stock phrases per 1,000 words, and the share of sentences opening with a connector (Moreover, Furthermore, ...). It reports "few / some / many" patterns and never a probability, and it is not an AI detector. Thresholds (`STYLE` in `lib/shared.js`) were set on a very small sample: 9 human-written PLOS papers from 2011-2018 (all read as "few") and 5 AI-style passages written for the test (all "many"). The AI-style passages were deliberately typical and exaggerated, so this overstates real-world accuracy: lightly edited text or newer models will often show no patterns, and formal human writing can show some.

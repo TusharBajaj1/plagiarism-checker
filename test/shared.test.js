@@ -75,3 +75,36 @@ test('CORE: parses the real API shape and ignores the unauthenticated full-text 
   assert.equal(parseCore({ results: [{ id: 1, title: 't', abstract: 'a', fullText: long }] })[0].full, true);
   assert.equal(parseCore({ results: [{ id: 1, title: 't', abstract: 'a', full_text: long, year_published: 2020 }] })[0].year, 2020);
 });
+
+import { extractReferences, styleSignal } from '../lib/shared.js';
+import { judge, titleScore, doiOf } from '../lib/refcheck.js';
+
+test('extractReferences splits numbered, bracketed and author-year lists', () => {
+  const body = 'Intro text. '.repeat(80);
+  const a = extractReferences(`${body}\n\nReferences\n\n[1] Vaswani A, Shazeer N. Attention is all you need. NeurIPS. 2017.\n[2] He K, Zhang X. Deep residual learning for image recognition. CVPR. 2016.\n[3] LeCun Y, Bengio Y. Deep learning. Nature. 2015;521:436.`);
+  assert.equal(a.refs.length, 3);
+  const b = extractReferences(`${body}\n\nReferences\n1. Smith J. A study of things and stuff in nature. J Stuff. 2010.\n2. Jones K. Another considerably long reference title here. J Other. 2011.\n3. Lee M. Yet another reference with enough characters. J Third. 2012.`);
+  assert.equal(b.refs.length, 3);
+  assert.ok(!/^1\./.test(b.refs[0]));
+  const c = extractReferences(`${body}\n\nReferences\n\nSmith, J. (2010). A study of things and stuff in nature. Journal of Stuff.\n\nJones, K. (2011). Another considerably long reference title. Journal of Other.\n\nLee, M. (2012). Yet another reference with enough characters. Journal Third.\n\nKim, S. (2013). A fourth reference with enough characters too. Journal Four.`);
+  assert.equal(c.refs.length, 4);
+  assert.equal(extractReferences('No list here. '.repeat(50)).refs.length, 0);
+});
+
+test('reference judging: matches, wrong year, wrong author, invented', () => {
+  const ref = 'LeCun, Y., Bengio, Y., & Hinton, G. (2015). Deep learning. Nature, 521, 436-444.';
+  assert.equal(judge(ref, { title: 'Deep learning', year: 2015, family: 'LeCun' }).verdict, 'verified');
+  assert.equal(judge(ref, { title: 'Deep learning', year: 2009, family: 'LeCun' }).verdict, 'check');
+  assert.equal(judge(ref, { title: 'Deep learning', year: 2015, family: 'Smith' }).verdict, 'check');
+  assert.equal(judge(ref, { title: 'Soil carbon under cover crops', year: 2015, family: 'LeCun' }).verdict, 'none');
+  assert.ok(titleScore('x. Attention is all you need. y', 'Attention Is All You Need') === 1);
+  assert.equal(doiOf('see https://doi.org/10.1038/nature14539.'), '10.1038/nature14539');
+});
+
+test('style signal: stock-phrase, uniform text is flagged; plain varied text is not', () => {
+  const ai = 'Moreover, this study delves into the multifaceted landscape of grid design. Furthermore, it plays a crucial role in the ever-evolving energy sector. Additionally, it is important to note that robust frameworks underscore the pivotal need. '.repeat(8);
+  assert.equal(styleSignal(ai).level, 'many');
+  const human = ['We measured soil moisture weekly.', 'Plots in the north block, which had been fallow for three years before the trial began and where the clay content was visibly higher than elsewhere, dried out first.', 'Two sensors failed.', 'The rest of the record was complete, and we used linear interpolation only for gaps shorter than a day.', 'Yield followed the same ordering.', 'Few plots deviated, and those that did were next to the access road, where compaction is likely.'].join(' ').repeat(6);
+  assert.equal(styleSignal(human).level, 'few');
+  assert.equal(styleSignal('Too short to judge.').level, 'short');
+});

@@ -1,4 +1,4 @@
-import { BANDS, DEPTH, bandFor, cleanText, chunkText, shingleSet, docCoverage, combineDocs, commonWindows, commonRuns } from './shared.js';
+import { BANDS, DEPTH, bandFor, cleanText, chunkText, shingleSet, docCoverage, combineDocs, commonWindows, commonRuns, extractReferences, styleSignal, stockPhrases } from './shared.js';
 import * as pdfjs from './vendor/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -70,7 +70,7 @@ $('refs').onchange = (e) => { addRefs([...e.target.files]); e.target.value = '';
 $('refdrop').addEventListener('drop', (e) => { e.preventDefault(); addRefs([...e.dataTransfer.files]); });
 
 // ---------- the check ----------
-let results = [], sourceStats = {}, stats = {};
+let results = [], sourceStats = {}, stats = {}, refResults = null, refMeta = null, styleRes = null;
 const pool = async (n, items, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } })); };
 const post = async (url, body, tries = 2) => {
   for (let a = 0; a < tries; a++) { try { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (r.ok) return await r.json(); } catch {} }
@@ -79,6 +79,7 @@ const post = async (url, body, tries = 2) => {
 
 $('go').onclick = async () => {
   const depth = $('depth').value, d = DEPTH[depth];
+  const refList = $('doRefs').checked ? extractReferences(raw) : null;
   const text = cleanText(raw, { excludeQuotes: $('quotes').checked });
   const { chunks, sampled } = chunkText(text);
   if (!chunks.length) { alert('Not enough text found to check.'); return; }
@@ -147,6 +148,21 @@ $('go').onclick = async () => {
     Object.assign(r, { docs, score: m.score, segments: m.segments, runs: m.runs, commonShare: m.commonShare, band: bandFor(m.score).id, matches: m.matches, checked: r.checked || docs.length > 0 });
     say(`Combining results… ${++k} of ${results.length}`, k, results.length);
   });
+  // 5. do the references exist? (Crossref / OpenAlex)
+  refResults = null;
+  if (refList?.refs.length) {
+    phase = 3; const refs = refList.refs; refResults = new Array(refs.length);
+    const batches = []; for (let i = 0; i < refs.length; i += 5) batches.push(i);
+    let rd = 0; say(`Checking references: 0 of ${refs.length}…`, 0, refs.length);
+    await pool(2, batches, async (i) => {
+      const r = await post('/api/refcheck', { refs: refs.slice(i, i + 5) }, 2);
+      refs.slice(i, i + 5).forEach((t, k) => { refResults[i + k] = { text: t, ...(r?.results?.[k] ?? { verdict: 'skipped', why: 'the check could not be completed' }) }; });
+      rd += Math.min(5, refs.length - i); say(`Checking references: ${rd} of ${refs.length}…`, rd, refs.length);
+    });
+  }
+  refMeta = refList ? { found: refList.refs.length, total: refList.total } : null;
+  styleRes = $('doStyle').checked ? styleSignal(text) : null;
+  results.forEach((r) => { r.stock = styleRes ? stockPhrases(r.text) : {}; });
   stats = { depth, depthLabel: d.label, papersSeen: seen.size, ftTried: picks.length, ftOk, ftErrors, refs: refCount, sampled };
   clearInterval(timer);
   $('progress').hidden = true; $('go').disabled = false;
@@ -164,7 +180,8 @@ function chunkHtml(r) {
   const marked = r.segments.map((s) => (s.m ? `<mark>${esc(s.t)}</mark>` : esc(s.t))).join('');
   const srcs = r.matches.slice(0, 3).map((m) => `<li>${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title || m.url)}</a>` : esc(m.title)} <span>(${esc(m.source)}${m.year ? ', ' + m.year : ''}, ${m.overlap}% of this passage)</span></li>`).join('');
   const gut = r.checked ? `<span class="pct">${r.score}%</span>${icon(b.id)}${b.label}` : '<span class="pct">–</span><span class="no">not checked</span>';
-  const notes = [srcs ? `<ul class="src">${srcs}</ul>` : '', r.commonShare >= 5 ? `<p class="meta">${r.commonShare}% of this passage is standard phrasing found in many unrelated papers (ethics or statistics boilerplate). It is not counted.</p>` : '', r.checked && r.score >= BANDS[1].min ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''].join('');
+  const stock = Object.entries(r.stock ?? {}).map(([k, n]) => k + (n > 1 ? ` (${n})` : '')).join(', ');
+  const notes = [srcs ? `<ul class="src">${srcs}</ul>` : '', r.commonShare >= 5 ? `<p class="meta">${r.commonShare}% of this passage is standard phrasing found in many unrelated papers (ethics or statistics boilerplate). It is not counted.</p>` : '', stock ? `<p class="meta">Stock phrases in this passage: ${esc(stock)}</p>` : '', r.checked && r.score >= BANDS[1].min ? `<p class="rec"><b>Suggested action:</b> ${esc(b.advice)}</p>` : ''].join('');
   return `<article class="para ${r.checked ? b.id : 'none'}" id="a-${r.index + 1}"><div class="gutter">${gut}<span class="no">§${r.index + 1}</span></div><p class="txt">${marked}</p><div class="notes">${notes}</div></article>`;
 }
 const jump = (n) => { const t = document.getElementById('a-' + n); if (!t) return; t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.remove('pulse'); void t.offsetWidth; t.classList.add('pulse'); };
@@ -187,6 +204,33 @@ function renderStrip() {
   }
 }
 
+const VERDICT = { verified: ['Matched', 'low'], check: ['Needs a closer look', 'medium'], notfound: ['Not found', 'high'], skipped: ['Not checked', 'none'] };
+function renderRefs2() {
+  const el = $('refsSec');
+  if (!refMeta) { el.innerHTML = '<p class="empty">Reference checking was switched off.</p>'; return; }
+  if (!refMeta.found) { el.innerHTML = '<p class="empty">No reference list was found in the text, so no references were checked. The list needs a heading such as "References".</p>'; return; }
+  const n = (v) => refResults.filter((r) => r.verdict === v).length;
+  const row = (r, i) => { const [lab, id] = VERDICT[r.verdict]; const m = r.match; return `<tr><td class="num">${i + 1}<td>${esc(r.text)}${m?.title ? `<div class="meta">Closest match: ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.title)}</a>` : esc(m.title)}${m.year ? ' (' + m.year + ')' : ''} · ${esc(m.via)}</div>` : ''}<td>${id === 'none' ? lab : badge({ id, label: lab })}${r.why ? `<div class="meta">${esc(r.why[0].toUpperCase() + r.why.slice(1))}.</div>` : ''}</tr>`; };
+  const idx = refResults.map((r, i) => [r, i]);
+  const attn = idx.filter(([r]) => r.verdict === 'check' || r.verdict === 'notfound' || r.verdict === 'skipped');
+  const ok = idx.filter(([r]) => r.verdict === 'verified');
+  el.innerHTML = `<p><b>${n('verified')} of ${refMeta.found}</b> references matched a published paper${n('check') ? `, <b>${n('check')}</b> ${n('check') === 1 ? 'needs' : 'need'} a closer look` : ''}${n('notfound') ? `, <b>${n('notfound')}</b> could not be found` : ''}${n('skipped') ? `, ${n('skipped')} could not be checked` : ''}.${refMeta.total > refMeta.found ? ` Only the first ${refMeta.found} of ${refMeta.total} entries were checked.` : ''}</p>` +
+    (attn.length ? `<div class="tablewrap"><table><tr><th>#<th>Reference<th>Result</tr>${attn.map(([r, i]) => row(r, i)).join('')}</table></div>` : '') +
+    (ok.length ? `<details class="plain"><summary>${ok.length} matched references</summary><div class="tablewrap"><table><tr><th>#<th>Reference<th>Result</tr>${ok.map(([r, i]) => row(r, i)).join('')}</table></div></details>` : '') +
+    '<p class="hint">"Not found" means no match in Crossref or OpenAlex. Books, reports, theses, web pages and non-English work are often missing from them, so check each one by hand before concluding it is wrong.</p>';
+}
+const STYLE_TEXT = { few: 'Few of the patterns often seen in machine-written text.', some: 'Some patterns often seen in machine-written text.', many: 'Many patterns often seen in machine-written text.', short: 'Too short for a meaningful reading. This needs about 250 words and 12 sentences.' };
+function renderStyle() {
+  const el = $('styleSec');
+  if (!styleRes) { el.innerHTML = '<p class="empty">Switched off.</p>'; return; }
+  const s = styleRes, ph = Object.entries(s.phrases).sort((a, b) => b[1] - a[1]);
+  el.innerHTML = `<p><b>${STYLE_TEXT[s.level]}</b></p>` + (s.level === 'short' ? '' : `<table><tr><th>What was counted<th>This text<th>Pattern seen in machine-written text</tr>
+    <tr><td>Variation in sentence length<td class="num">${s.cv === null ? 'n/a' : s.cv.toFixed(2)}<td>Low values (under 0.30) mean very even sentences</tr>
+    <tr><td>Stock phrases per 1,000 words<td class="num">${s.rate.toFixed(1)}<td>3 or more is high for research writing</tr>
+    <tr><td>Sentences opening with a connector<td class="num">${Math.round(s.opener * 100)}%<td>Over 8% is high (Moreover, Furthermore, Overall)</tr></table>`) +
+    (ph.length ? `<p class="meta">Stock phrases found: ${ph.map(([k, n]) => esc(k) + (n > 1 ? ` (${n})` : '')).join(', ')}. They are listed under the passages that contain them.</p>` : '') +
+    '<p class="hint">This is not an AI detector and gives no probability. It counts surface patterns only. Careful human writing, and writing by non-native English speakers, can show the same patterns, while edited or newer AI text may show none. Do not use it on its own to judge who wrote something.</p>';
+}
 function render(sampled) {
   const checked = results.filter((r) => r.checked);
   const unchecked = results.length - checked.length;
@@ -214,14 +258,14 @@ function render(sampled) {
   const ownHtml = Object.keys(own).length ? '<p><b>Your files:</b> ' + Object.entries(own).map(([n, c]) => `${esc(n)} ${c ? `matched in ${c} passage${c > 1 ? 's' : ''}` : 'no matches'}`).join('; ') + '.</p>' : '';
   $('coverage').insertAdjacentHTML('beforeend', ownHtml);
   $('legend').innerHTML = BANDS.map((b) => `<div class="${b.id}">${badge(b)}<span>${b.min}–${b.max > 100 ? 100 : b.max}%</span></div>`).join('');
-  renderStrip();
+  renderStrip(); renderRefs2(); renderStyle();
   const flagged = checked.filter((r) => r.score >= BANDS[1].min).sort((a, b) => b.score - a.score);
   $('flagged').innerHTML = flagged.length ? '<div class="tablewrap"><table><tr><th>Passage<th>Match<th>Starts with<th></tr>' + flagged.map((r) => { const b = bandFor(r.score); return `<tr><td class="num">§${r.index + 1}<td>${badge(b, ' · ' + r.score + '%')}<td class="start">${esc(r.text.split(/\s+/).slice(0, 9).join(' '))}…<td><a href="#a-${r.index + 1}" data-j="${r.index + 1}">Go to it</a></tr>`; }).join('') + '</table></div>' : '<p class="empty">No passage reached the Medium range, so there is nothing to revise.</p>';
   $('flagged').querySelectorAll('[data-j]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); jump(a.dataset.j); }; });
   $('all').innerHTML = results.map((r) => chunkHtml(r)).join('');
   $('srcs').innerHTML = '<tr><th>Database<th>Calls OK<th>Failed<th>Papers compared<th>Errors</tr>' + Object.entries(sourceStats).map(([n, s]) => `<tr><td>${esc(n)}<td>${s.ok}<td>${s.fail}<td>${s.found}<td class="err">${esc([...s.errors].join(', '))}</tr>`).join('');
   $('report').hidden = false; $('report').scrollIntoView({ behavior: 'smooth' });
-  window.__report = { file: fileName, average: avg, band: band.id, coverage: { ...stats, ftErrors: stats.ftErrors }, chunks: results.map(({ index, words, score, band, matches }) => ({ index: index + 1, words, score, band, matches })) };
+  window.__report = { references: refResults?.map(({ text, verdict, why, match }) => ({ text, verdict, why, match })), style: styleRes, file: fileName, average: avg, band: band.id, coverage: { ...stats, ftErrors: stats.ftErrors }, chunks: results.map(({ index, words, score, band, matches }) => ({ index: index + 1, words, score, band, matches })) };
 }
 $('json').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(window.__report, null, 2)], { type: 'application/json' })); a.download = 'plagiarism-report.json'; a.click(); };
 $('print').onclick = () => print();

@@ -26,7 +26,7 @@
  <div class="intro">
   <h1 id="h1">Check a manuscript against the open literature.</h1>
   <p class="lede">VerifYour! compares each passage of your paper with open scholarly databases and shows where the wording overlaps with published work.</p>
-  <p class="privacy">Your file is read in your browser. For each passage of about 150 words, a few sentences are sent as search queries to the databases listed here. Reference files never leave your browser. Nothing is stored.</p>
+  <p class="privacy">Your file is read in your browser. For each passage of about 150 words, a few sentences are sent as search queries to the databases listed here. Reference files never leave your browser. If reference checking is on, each entry of your reference list is also sent to Crossref and OpenAlex. Nothing is stored.</p>
   <p class="srclist"><a href="#how">How the check works and which databases it searches</a></p>
  </div>
  <div class="formcol">
@@ -54,6 +54,8 @@
         <small id="depthNote"></small></label>
       <label>Your paper's title <small>Optional. Ignores matches to your own preprint.</small><input id="title" type="text"></label>
       <label class="chk"><input id="quotes" type="checkbox"> Ignore quoted passages</label>
+      <label class="chk"><input id="doRefs" type="checkbox" checked> Check that the references exist</label>
+      <label class="chk"><input id="doStyle" type="checkbox" checked> Show the experimental writing-style signal</label>
     </div>
   </details>
 
@@ -72,6 +74,8 @@
       <li><b>Search.</b> For each passage, a few of its sentences, phrases and keywords are sent as queries to the databases listed here, and also as exact-phrase searches in the full-text indexes.</li>
       <li><b>Compare.</b> The abstracts that come back, and the open-access full text of the most promising papers, are compared word by word with your passage. Only runs of 8 or more matching words in a row count. Phrasing that appears in hundreds of unrelated papers, such as ethics or statistics boilerplate, is ignored. Files you add yourself are compared in your browser.</li>
       <li><b>Score.</b> A passage's score is the share of its words covered by matches. The overall score is the average of all passages. Ranges: Low 0–10%, Medium 10–25%, High 25–50%, Critical 50–100%.</li>
+      <li><b>Reference check.</b> Each entry of your reference list is looked up in Crossref and OpenAlex. A DOI is checked to see that it exists and points to the paper named. Entries are marked matched, needs a closer look, or not found. Books, reports and web pages are often missing from these databases, so "not found" is a prompt to check, not proof that a reference is invented.</li>
+      <li><b>Writing style (experimental).</b> In your browser, VerifYour! counts surface patterns that are more common in machine-written text: very even sentence lengths, stock phrases such as "delve into", and many sentences opening with "Moreover" or "Furthermore". This is not an AI detector. Careful human writing can show the same patterns and edited AI text may show none.</li>
     </ol>
     <div>
       <h3>Databases searched</h3>
@@ -85,7 +89,7 @@
   <div class="ptop"><p id="ptext"></p><span id="elapsed" class="mute"></span></div>
   <progress id="pbar" value="0" max="1"></progress>
   <ol id="steps" class="steps">
-    <li>Search databases</li><li>Download open full text</li><li>Combine results</li>
+    <li>Search databases</li><li>Download open full text</li><li>Combine results</li><li>Check references</li>
   </ol>
 </section>
 
@@ -104,6 +108,12 @@
 
   <h2 class="sec">Passages to revise first</h2>
   <div id="flagged"></div>
+
+  <h2 class="sec">Reference check</h2>
+  <div id="refsSec"></div>
+
+  <h2 class="sec">Writing style <span class="tag">experimental</span></h2>
+  <div id="styleSec"></div>
 
   <h2 class="sec">Overview</h2>
   <div id="plot"><div id="strip"></div></div>
